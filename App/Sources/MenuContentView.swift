@@ -20,7 +20,6 @@ struct MenuContentView: View {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
-                    .transition(.move(edge: .top).combined(with: .opacity))
             }
 
             if store.accounts.isEmpty {
@@ -54,7 +53,8 @@ struct MenuContentView: View {
         }
         .padding(14)
         .frame(width: 360)
-        .animation(.snappy, value: store.problem)
+        // The window is sized from its content, so nothing here animates layout: an animated height change leaves the window out of step with what it shows (an empty translucent strip, or content sliding in from a corner).
+        .background(WindowFitter())
         .onAppear { store.refreshIfStale() }
     }
 
@@ -103,6 +103,35 @@ struct MenuContentView: View {
         }
         .font(.callout)
         .animation(.easeInOut(duration: 0.25), value: store.isRefreshing)
+    }
+}
+
+/// Keeps the MenuBarExtra window exactly as tall as its content. SwiftUI normally resizes it, but a window that stays open for days can keep the height of an earlier layout (a problem banner that has since gone), which shows as an empty translucent strip. This view sits behind the content, so SwiftUI sizes it to the content; whenever that size changes, the window is made to match, with its top edge pinned under the menu bar.
+struct WindowFitter: NSViewRepresentable {
+    func makeNSView(context: Context) -> FitterView { FitterView() }
+    func updateNSView(_ view: FitterView, context: Context) { view.fit() }
+
+    final class FitterView: NSView {
+        override func setFrameSize(_ newSize: NSSize) {
+            super.setFrameSize(newSize)
+            fit()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            fit()
+        }
+
+        func fit() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let window = self.window else { return }
+                let height = self.frame.height
+                guard height > 1, abs(window.contentRect(forFrameRect: window.frame).height - height) > 1 else { return }
+                var frame = window.frameRect(forContentRect: NSRect(x: 0, y: 0, width: window.frame.width, height: height))
+                frame.origin = NSPoint(x: window.frame.origin.x, y: window.frame.maxY - frame.height)
+                window.setFrame(frame, display: true)
+            }
+        }
     }
 }
 
@@ -285,17 +314,20 @@ struct UsageBar: View {
     var delay: Double = 0
 
     @State private var drawn = false
-    @State private var breathe = false
 
     var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.secondary.opacity(0.18))
-                Capsule()
-                    .fill(LinearGradient(colors: [level.color.opacity(0.75), level.color],
-                                         startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(0, min(1, drawn ? fraction : 0)) * geo.size.width)
-                    .shadow(color: level.color.opacity(level == .critical && breathe ? 0.7 : 0), radius: 4)
+        // A red bar glows on a 2.4 s cycle taken from the clock; the clock only runs while the bar is red.
+        TimelineView(.animation(paused: level != .critical)) { context in
+            let glow = level == .critical ? 0.35 - 0.35 * cos(context.date.timeIntervalSinceReferenceDate * 2 * .pi / 2.4) : 0
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.secondary.opacity(0.18))
+                    Capsule()
+                        .fill(LinearGradient(colors: [level.color.opacity(0.75), level.color],
+                                             startPoint: .leading, endPoint: .trailing))
+                        .frame(width: max(0, min(1, drawn ? fraction : 0)) * geo.size.width)
+                        .shadow(color: level.color.opacity(glow), radius: 4)
+                }
             }
         }
         .frame(height: 7)
@@ -303,26 +335,20 @@ struct UsageBar: View {
         .animation(.easeInOut(duration: 0.4), value: level)
         .onAppear {
             withAnimation(.spring(response: 0.8, dampingFraction: 0.8).delay(0.1 + delay)) { drawn = true }
-            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { breathe = true }
         }
     }
 }
 
-/// The refresh arrow, turning while a refresh runs.
+/// The refresh arrow, turning while a refresh runs. Driven by the clock rather than a repeat-forever animation, which can outlive the state that started it.
 struct SpinningArrow: View {
     let spinning: Bool
-    @State private var angle: Double = 0
 
     var body: some View {
-        Image(systemName: "arrow.clockwise")
-            .rotationEffect(.degrees(angle))
-            .onChange(of: spinning, initial: true) { _, isOn in
-                if isOn {
-                    withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { angle = 360 }
-                } else {
-                    withAnimation(.easeOut(duration: 0.3)) { angle = 0 }
-                }
-            }
+        TimelineView(.animation(paused: !spinning)) { context in
+            let turn = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 0.9) / 0.9
+            Image(systemName: "arrow.clockwise")
+                .rotationEffect(.degrees(spinning ? turn * 360 : 0))
+        }
     }
 }
 
