@@ -67,6 +67,28 @@ open /Applications/claudebar.app
 
 Then turn on **Launch at login** in Settings → General if you want it there every time. To remove it: `make uninstall`.
 
+### Install with an AI assistant
+
+Paste this whole block into Claude Code, Codex or any assistant that can run shell commands on your Mac. It needs nothing else from you.
+
+````text
+Install claudebar (https://github.com/cjba7/claudebar) on this Mac, exactly as below. Run every command yourself and do not ask me anything unless a step says to. Do not use sudo. If any step fails, stop and tell me the exact command and its full output.
+
+1. Prerequisites. Run `sw_vers -productVersion` (must be 14.0 or later), `swift --version` (must be Swift 5.9 or later) and `git --version`. If Swift is missing, run `xcode-select --install`, tell me to finish the dialog that opens, then wait until `swift --version` works. Run `command -v claude || ls ~/.local/bin/claude /opt/homebrew/bin/claude /usr/local/bin/claude ~/.claude/local/claude 2>/dev/null`: if none exists, tell me claudebar reads usage through Claude Code and needs it installed, then carry on anyway.
+
+2. Quit any copy that is already running: `osascript -e 'tell application "claudebar" to quit'`, then `pkill -x ClaudebarApp` if `pgrep -x ClaudebarApp` still finds it.
+
+3. Fresh clone into an empty temporary folder, never an existing checkout: `D=$(mktemp -d) && git clone https://github.com/cjba7/claudebar.git "$D/claudebar" && cd "$D/claudebar"`. Confirm `git rev-parse HEAD` equals the first column of `git ls-remote origin main`, and note `git rev-parse --short HEAD` for step 7. Do not edit any file.
+
+4. Install: `make install`. This builds the app and the CLI, puts the app in /Applications and the CLI in ~/.local/bin, and needs no sudo. If /Applications is not writable, run `mkdir -p ~/Applications && make install APP_DEST="$HOME/Applications"` instead and use that folder below. It signs with a local identity when one exists and otherwise signs ad hoc ("signing ad hoc" in the output is normal).
+
+5. Verify: `codesign -v /Applications/claudebar.app` prints nothing and exits 0; `~/.local/bin/claudebar` exists and runs (on a fresh install it exits with "no accounts configured", which is correct).
+
+6. Launch: `open /Applications/claudebar.app`, then confirm `pgrep -x ClaudebarApp` prints a process id. A gauge icon appears in the menu bar. Remove the temporary folder: `rm -rf "$D"`.
+
+7. Report the commit you noted in step 3 and tell me what is left for me to do: click the gauge icon, open Settings, add each Claude account, and press Sign in once per account (Terminal opens on `claude auth login`). Do not add accounts, sign in, read any token or file under ~/.claude, or turn on Launch at login for me.
+````
+
 ## Build
 
 ```sh
